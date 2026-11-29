@@ -802,3 +802,9 @@ fn event_registry_lookup_metadata(id: u64) -> Option<&'static ffi::EventMetadata
 
 unsafe impl Send for ffi::PluginWrapper {}
 unsafe impl Sync for ffi::PluginWrapper {}
+
+/// Convert a value possibly containing borrowed data to one owning its data.
+pub trait IntoOwned {
+    type Owned: 'static;
+    fn into_owned(self) -> Self::Owned;
+}

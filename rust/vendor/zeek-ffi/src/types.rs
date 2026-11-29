@@ -25,9 +25,10 @@ impl<'a> TypeId<'a> {
     }
 }
 
-impl TypeId<'_> {
-    #[must_use]
-    pub fn into_owned(self) -> TypeId<'static> {
+impl IntoOwned for TypeId<'_> {
+    type Owned = TypeId<'static>;
+
+    fn into_owned(self) -> Self::Owned {
         TypeId(Cow::from(self.0.into_owned()))
     }
 }
@@ -36,7 +37,7 @@ impl TypeId<'_> {
 mod proptest_tools {
     use std::mem::discriminant;
 
-    use crate::types::TypeId;
+    use crate::{IntoOwned, types::TypeId};
     use {
         crate::{Error, ffi, support, zeek},
         proptest::prelude::*,
@@ -99,9 +100,10 @@ mod proptest_tools {
         }
     }
 
-    impl Type<'_> {
-        #[must_use]
-        pub fn into_owned(self) -> Type<'static> {
+    impl IntoOwned for Type<'_> {
+        type Owned = Type<'static>;
+
+        fn into_owned(self) -> Self::Owned {
             match self {
                 Type::Bool => Type::Bool,
                 Type::Count => Type::Count,
@@ -299,9 +301,10 @@ mod proptest_tools {
     #[derive(Debug, Clone, PartialEq, Hash, Eq, PartialOrd, Ord)]
     pub struct SetType<'a>(pub Vec<Type<'a>>);
 
-    impl SetType<'_> {
-        #[must_use]
-        pub fn into_owned(self) -> SetType<'static> {
+    impl IntoOwned for SetType<'_> {
+        type Owned = SetType<'static>;
+
+        fn into_owned(self) -> SetType<'static> {
             SetType(self.0.into_iter().map(Type::into_owned).collect())
         }
     }
@@ -349,7 +352,9 @@ mod proptest_tools {
     #[derive(Debug, Clone, PartialEq, Hash, Eq, PartialOrd, Ord)]
     pub struct TableType<'a>(pub Vec<Type<'a>>, pub Option<Box<Type<'a>>>);
 
-    impl TableType<'_> {
+    impl IntoOwned for TableType<'_> {
+        type Owned = TableType<'static>;
+
         fn into_owned(self) -> TableType<'static> {
             let TableType(key, value) = self;
 
@@ -379,3 +384,5 @@ mod proptest_tools {
 
 #[cfg(feature = "proptest")]
 pub use proptest_tools::{SetType, TableType, Type};
+
+use crate::IntoOwned;

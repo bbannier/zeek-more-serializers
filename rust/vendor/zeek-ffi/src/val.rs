@@ -1,4 +1,4 @@
-use crate::wrap_unsafe;
+use crate::{IntoOwned, wrap_unsafe};
 use core::slice;
 use ipnetwork::IpNetwork;
 use num_traits::cast::FromPrimitive;
@@ -332,9 +332,12 @@ impl Val<'_> {
         }
         Ok(())
     }
+}
 
-    /// Convert this `Val` into an owned version.
-    pub fn into_owned(self) -> Val<'static> {
+impl IntoOwned for Val<'_> {
+    type Owned = Val<'static>;
+
+    fn into_owned(self) -> Self::Owned {
         match self {
             Val::String(x) => Val::String(Cow::from(x.into_owned())),
             Val::Vec(x) => Val::Vec(x.into_iter().map(Val::into_owned).collect()),
@@ -530,7 +533,7 @@ impl Subnet {
 mod proptest_tools {
     use crate::types::{SetType, TableType};
     use crate::val::{Addr, Subnet};
-    use crate::{TransportProto, Val, types::Type};
+    use crate::{IntoOwned, TransportProto, Val, types::Type};
     use ipnetwork::IpNetwork;
     use ipnetwork::{Ipv4Network, Ipv6Network};
     use proptest::prelude::*;

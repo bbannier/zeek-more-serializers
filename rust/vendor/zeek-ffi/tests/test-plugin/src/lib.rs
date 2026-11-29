@@ -9,7 +9,7 @@ use proptest::{
     test_runner::{Config, TestRunner},
 };
 use zeek_ffi::{
-    Error, IpNetwork, Subnet, Val, arbitrary_val,
+    Error, IntoOwned, IpNetwork, Subnet, Val, arbitrary_val,
     support::PluginWrapper,
     types::{SetType, Type},
     zeek,
