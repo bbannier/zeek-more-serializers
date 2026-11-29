@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeSet,
     env,
     fs::{self, read_to_string},
     io::Write,
@@ -7,7 +8,10 @@ use std::{
 };
 
 use anyhow::{Result, anyhow};
+use cargo_metadata::{MetadataCommand, camino::Utf8PathBuf};
+use cargo_toml::Manifest;
 use clap::{Parser, Subcommand};
+use serde::Deserialize;
 
 #[derive(Parser)]
 struct Args {
@@ -23,10 +27,6 @@ enum Command {
     Dist {
         /// Name of the crate to package.
         plugin: String,
-
-        /// Zeek scripts to include in the plugin's '__load__.zeek'.
-        #[arg(short, long)]
-        defs: Vec<PathBuf>,
     },
 }
 
@@ -34,7 +34,7 @@ fn main() -> Result<()> {
     let args = Args::parse();
     match args.command {
         Command::DistDir => dist_dir(),
-        Command::Dist { plugin, defs } => dist(&plugin, defs),
+        Command::Dist { plugin } => dist(&plugin),
     }
 }
 
@@ -48,7 +48,7 @@ fn dist_dir() -> Result<()> {
     Ok(())
 }
 
-fn dist(package: &str, defs: Vec<PathBuf>) -> Result<()> {
+fn dist(package: &str) -> Result<()> {
     // Build the package.
     std::process::Command::new("cargo")
         .args(["build", "--package", package])
@@ -105,20 +105,49 @@ fn dist(package: &str, defs: Vec<PathBuf>) -> Result<()> {
 
     os::unix::fs::symlink(dylib, &new_name)?;
 
-    // If needed, generate a `__load__.zeek`.
-    // FIXME(bbannier): These files should be created automatically, e.g., from a proc macro and
-    // just be collected here without having to be passed explicitly.
-    if !defs.is_empty() {
+    // If needed, generate a `__load__.zeek` from `scripts` entry under
+    // `[package.metadata.zeek_plugin]` in `Cargo.toml`.
+    if let Some((manifest_path, zeek_plugin)) = metadata(package)
+        && let Some(scripts) = zeek_plugin.scripts
+    {
         let bif_dir = lib_dir.join("bif");
         fs::create_dir(&bif_dir)?;
 
         let mut load = fs::File::create_new(bif_dir.join("__load__.zeek"))?;
 
-        for f in defs {
-            let contents = read_to_string(f)?;
+        for f in scripts {
+            let path = manifest_path.join(f);
+            let contents = read_to_string(path)?;
             load.write_all(contents.as_bytes())?;
         }
     }
 
     Ok(())
+}
+
+#[derive(Debug, Deserialize)]
+struct Metadata {
+    zeek_plugin: Option<ZeekPlugin>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ZeekPlugin {
+    scripts: Option<BTreeSet<String>>,
+}
+
+fn metadata(package: &str) -> Option<(Utf8PathBuf, ZeekPlugin)> {
+    let metadata = MetadataCommand::new().no_deps().exec().ok()?;
+    let package = metadata
+        .workspace_packages()
+        .into_iter()
+        .find(|p| p.name == package)
+        .ok_or_else(|| anyhow!("unknown package"))
+        .ok()?;
+
+    let manifest = Manifest::<Metadata>::from_path_with_metadata(&package.manifest_path).ok()?;
+
+    Some((
+        package.manifest_path.parent()?.to_path_buf(),
+        manifest.package?.metadata?.zeek_plugin?,
+    ))
 }

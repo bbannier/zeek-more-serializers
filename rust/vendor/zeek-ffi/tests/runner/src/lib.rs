@@ -4,21 +4,12 @@
 mod tests {
     use std::{
         env::{self},
-        path::PathBuf,
         process::{Command, Stdio},
     };
 
     #[test]
     fn plugin_tests() {
-        // FIXME(bbannier): instead of manually loads they should be generated automatically.
-        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let loads = manifest_dir
-            .parent()
-            .unwrap()
-            .join("test-plugin")
-            .join("run.zeek");
-
-        xtask(&["dist", "test-plugin", "-d", loads.to_str().unwrap()]);
+        xtask(&["dist", "test-plugin"]);
         let dist_dir = xtask(&["dist-dir"]).trim().to_owned();
 
         let proptest_cases = env::var("PROPTEST_CASES").unwrap_or_else(|_| "10000".to_string());

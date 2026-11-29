@@ -20,3 +20,6 @@ doctest = false
 
 [lints]
 workspace = true
+
+[package.metadata.zeek_plugin]
+scripts = ["run.zeek"]

@@ -21,7 +21,15 @@ crates:
   can be prepared and lodaded as a Zeek plugin. It provides two commands:
 
   - `cargo xtask dist [CRATE]`: setup a plugin folder for the given crate.
-    `runner` calls this with `test-plugin`.
+    `runner` calls this with `test-plugin`. Files listed under
+    `[package.metadata.zeek_plugin]` in `Cargo.toml` get included verbatim into
+    the generated plugin `__load__.zeek`, e.g.,
+
+    ```toml
+    [package.metadata.zeek_plugin]
+    scripts = ["defs.zeek"]
+    ```
+
   - `cargo xtask dist-dir`: print location of the prepared plugin
 
 With that we can run `cargo t --workspace` to run the tests from the workspace root.
