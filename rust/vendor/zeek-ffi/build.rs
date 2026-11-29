@@ -21,7 +21,6 @@ fn main() -> Result<(), String> {
             .debug(zeek_debug_build()?)
             .compile("zeek-ffi");
 
-        rerun_if_changed!("build.rs");
         rerun_if_changed!("src/lib.rs");
         rerun_if_changed!("src/interop.h");
         rerun_if_changed!("src/interop.cc");
