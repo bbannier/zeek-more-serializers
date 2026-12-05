@@ -1,10 +1,10 @@
 #include "interop.h"
 
 #include <algorithm>
+#include <cassert>
 #include <cstdint>
 #include <cstring>
 #include <format>
-#include <iterator>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -107,129 +107,14 @@ TypedZVal record_get_field(const zeek::RecordVal &rec, int32_t field) {
   return TypedZVal{.val = &x, .type_ = ty.get()};
 }
 
-std::unique_ptr<zeek::ValPtr> make_vector(std::unique_ptr<ValPtrVector> xs,
-                                          const zeek::TypePtr &vector_type) {
-  if (!xs)
-    return nullptr;
-
-  auto &&vals = std::move(*xs).data();
-  std::vector<std::optional<zeek::ZVal>> elements;
-  elements.reserve(vals.size());
-
-  std::ranges::transform(std::move(vals), std::back_inserter(elements),
-                         [](auto &v) -> std::optional<zeek::ZVal> {
-                           if (v) {
-                             auto ty = v->GetType();
-                             return zeek::ZVal(std::move(v), ty);
-                           }
-                           return {};
-                         });
-
-  auto ty = zeek::cast_intrusive<zeek::VectorType>(vector_type);
-
-  // This constructor secretely moves from `elements`.
-  auto result = zeek::make_intrusive<zeek::VectorVal>(std::move(ty), &elements);
-
-  return wrap(std::move(result));
-}
-
-std::unique_ptr<zeek::ValPtr> make_list(std::unique_ptr<ValPtrVector> xs) {
-  auto list = zeek::make_intrusive<zeek::ListVal>(zeek::TYPE_ANY);
-
-  std::ranges::for_each(std::move(*xs).data(), [&](auto &&x) {
-    list->Append(std::forward<decltype(x)>(x));
-  });
-
-  return wrap(list);
-}
-
 std::unique_ptr<zeek::TypePtr> to_owned_type(const zeek::TypePtr &ty) {
   return std::make_unique<zeek::TypePtr>(ty);
-}
-
-std::unique_ptr<zeek::ValPtr> make_null() { return wrap(zeek::Val::nil); }
-std::unique_ptr<zeek::ValPtr> make_bool(bool x) {
-  return wrap(zeek::val_mgr->Bool(x));
-}
-std::unique_ptr<zeek::ValPtr> make_count(uint64_t x) {
-  return wrap(zeek::val_mgr->Count(x));
-}
-std::unique_ptr<zeek::ValPtr> make_int(int64_t x) {
-  return wrap(zeek::val_mgr->Int(x));
-}
-std::unique_ptr<zeek::ValPtr> make_double(double x) {
-  return wrap(zeek::make_intrusive<zeek::DoubleVal>(x));
-}
-std::unique_ptr<zeek::ValPtr> make_time(double x) {
-  return wrap(zeek::make_intrusive<zeek::TimeVal>(x));
-}
-std::unique_ptr<zeek::ValPtr> make_interval(double x) {
-  return wrap(zeek::make_intrusive<zeek::IntervalVal>(x));
-}
-
-std::unique_ptr<zeek::ValPtr> make_pattern(rust::Str exact_,
-                                           rust::Str anywhere_) {
-  auto exact = std::string{exact_.begin(), exact_.end()};
-  auto anywhere = std::string{anywhere_.begin(), anywhere_.end()};
-
-  // Passing a reference to a temporary is safe since
-  // `RE_Matcher` internally copies the data.
-  auto re = std::make_unique<zeek::RE_Matcher>(exact.c_str(), anywhere.c_str());
-  return wrap(zeek::make_intrusive<zeek::PatternVal>(re.release()));
-}
-
-std::unique_ptr<zeek::ValPtr> make_string(rust::Slice<const uint8_t> x) {
-  if (x.empty())
-    return wrap(zeek::val_mgr->EmptyString());
-
-  return wrap(zeek::make_intrusive<zeek::StringVal>(
-      x.length(), reinterpret_cast<const char *>(x.data())));
-}
-
-std::unique_ptr<zeek::ValPtr> make_addr(rust::Str addr_) {
-  std::string addr{addr_.begin(), addr_.end()};
-  return wrap(zeek::make_intrusive<zeek::AddrVal>(addr));
-}
-
-std::unique_ptr<zeek::ValPtr> make_subnet(rust::Str addr_, uint8_t prefix) {
-  std::string s{addr_.begin(), addr_.end()};
-
-  return wrap(zeek::make_intrusive<zeek::SubNetVal>(
-      zeek::IPPrefix{zeek::IPAddr{s.c_str()}, prefix}));
-}
-
-std::unique_ptr<zeek::ValPtr> make_enum(uint64_t x, const zeek::EnumType &ty_) {
-  return wrap(const_cast<zeek::EnumType &>(ty_).GetEnumVal(x));
-}
-std::unique_ptr<zeek::ValPtr> make_port(uint32_t num, TransportProto proto) {
-  return wrap(zeek::val_mgr->Port(num, proto));
 }
 
 struct UnknownField : std::runtime_error {
   UnknownField(std::string_view name)
       : std::runtime_error(std::format("unknown field {}", name)) {}
 };
-
-std::unique_ptr<zeek::ValPtr> make_record(rust::Slice<const rust::Str> names,
-                                          std::unique_ptr<ValPtrVector> data_,
-                                          const zeek::TypePtr &record_type) {
-  auto t = cast_intrusive<zeek::RecordType>(record_type);
-  auto rec = zeek::make_intrusive<zeek::RecordVal>(t);
-
-  auto data = std::move(*data_).data();
-
-  for (size_t i = 0; i < names.size(); ++i) {
-    const auto &n = names[i];
-    auto name = std::string{n.data(), n.size()};
-    auto idx = t->FieldOffset(name.c_str());
-    if (idx < 0)
-      throw UnknownField(name.data());
-
-    rec->Assign(idx, std::move(data[i]));
-  }
-
-  return wrap(std::move(rec));
-}
 
 struct KeyValueInconsistent : std::runtime_error {
   KeyValueInconsistent(size_t num_keys, size_t num_values)
@@ -238,40 +123,287 @@ struct KeyValueInconsistent : std::runtime_error {
                         num_keys, num_values)) {}
 };
 
-std::unique_ptr<zeek::ValPtr> make_set(std::unique_ptr<ValPtrVector> keys_,
-                                       const zeek::TypePtr &table_type) {
-  auto ty = zeek::cast_intrusive<zeek::TableType>(table_type);
-
-  auto t = zeek::make_intrusive<zeek::TableVal>(std::move(ty));
-
-  auto keys = std::move(*keys_).data();
-
-  for (auto &k : keys) {
-    t->Assign(std::move(k), nullptr);
-  }
-
-  return wrap(std::move(t));
+std::unique_ptr<ValBuilder> ValBuilder::make(const zeek::TypePtr &root_type) {
+  auto b = std::make_unique<ValBuilder>();
+  b->type_stack_.push_back(root_type);
+  return b;
 }
 
-std::unique_ptr<zeek::ValPtr> make_table(std::unique_ptr<ValPtrVector> keys_,
-                                         std::unique_ptr<ValPtrVector> values_,
-                                         const zeek::TypePtr &table_type) {
-  auto ty = zeek::cast_intrusive<zeek::TableType>(table_type);
+void ValBuilder::push_val(zeek::ValPtr val) {
+  stack_.emplace_back(std::move(val));
+}
+
+const zeek::TypePtr &ValBuilder::current_type() const {
+  assert(!type_stack_.empty());
+  return type_stack_.back();
+}
+
+void ValBuilder::push_null() { push_val(zeek::Val::nil); }
+
+void ValBuilder::push_bool(bool x) { push_val(zeek::val_mgr->Bool(x)); }
+
+void ValBuilder::push_count(uint64_t x) { push_val(zeek::val_mgr->Count(x)); }
+
+void ValBuilder::push_int(int64_t x) { push_val(zeek::val_mgr->Int(x)); }
+
+void ValBuilder::push_double(double x) {
+  push_val(zeek::make_intrusive<zeek::DoubleVal>(x));
+}
+
+void ValBuilder::push_string(rust::Slice<const uint8_t> x) {
+  if (x.empty()) {
+    push_val(zeek::val_mgr->EmptyString());
+    return;
+  }
+  push_val(zeek::make_intrusive<zeek::StringVal>(
+      x.length(), reinterpret_cast<const char *>(x.data())));
+}
+
+void ValBuilder::push_pattern(rust::Str exact_, rust::Str anywhere_) {
+  auto exact = std::string{exact_.begin(), exact_.end()};
+  auto anywhere = std::string{anywhere_.begin(), anywhere_.end()};
+  auto re = std::make_unique<zeek::RE_Matcher>(exact.c_str(), anywhere.c_str());
+  push_val(zeek::make_intrusive<zeek::PatternVal>(re.release()));
+}
+
+void ValBuilder::push_interval(double secs) {
+  push_val(zeek::make_intrusive<zeek::IntervalVal>(secs));
+}
+
+void ValBuilder::push_time(double secs) {
+  push_val(zeek::make_intrusive<zeek::TimeVal>(secs));
+}
+
+void ValBuilder::push_addr(rust::Str addr_) {
+  std::string addr{addr_.begin(), addr_.end()};
+  push_val(zeek::make_intrusive<zeek::AddrVal>(addr));
+}
+
+void ValBuilder::push_subnet(rust::Str addr_, uint8_t prefix) {
+  std::string s{addr_.begin(), addr_.end()};
+  push_val(zeek::make_intrusive<zeek::SubNetVal>(
+      zeek::IPPrefix{zeek::IPAddr{s.c_str()}, prefix}));
+}
+
+void ValBuilder::push_enum(rust::Str type_name_, uint64_t x) {
+  auto name = std::string_view{type_name_.begin(), type_name_.end()};
+  const auto &ty_ptr = zeek::id::find_type(name);
+  auto *ty = ty_ptr->AsEnumType();
+  if (!ty)
+    throw std::runtime_error(
+        std::format("type '{}' is not an enum type", name));
+  push_val(const_cast<zeek::EnumType *>(ty)->GetEnumVal(x));
+}
+
+void ValBuilder::push_port(uint32_t num, TransportProto proto) {
+  push_val(zeek::val_mgr->Port(num, proto));
+}
+
+void ValBuilder::begin_vector() {
+  frame_stack_.push_back(stack_.size());
+  auto &ty = current_type();
+  auto vt = zeek::cast_intrusive<zeek::VectorType>(ty);
+  if (!vt)
+    throw std::runtime_error("expected vector type");
+  type_stack_.push_back(vt->Yield());
+}
+
+void ValBuilder::end_vector() {
+  assert(!type_stack_.empty());
+  type_stack_.pop_back();
+  assert(!frame_stack_.empty());
+  auto frame = frame_stack_.back();
+  frame_stack_.pop_back();
+
+  std::vector<std::optional<zeek::ZVal>> elements;
+  elements.reserve(stack_.size() - frame);
+
+  for (auto i = frame; i < stack_.size(); ++i) {
+    auto &v = stack_[i];
+    if (v) {
+      auto ty = v->GetType();
+      elements.emplace_back(zeek::ZVal(std::move(v), ty));
+    } else {
+      elements.emplace_back(std::nullopt);
+    }
+  }
+  stack_.erase(stack_.begin() + frame, stack_.end());
+
+  auto ty = zeek::cast_intrusive<zeek::VectorType>(current_type());
+  auto result = zeek::make_intrusive<zeek::VectorVal>(std::move(ty), &elements);
+  push_val(std::move(result));
+}
+
+void ValBuilder::begin_record(rust::Str type_name_,
+                              rust::Slice<const rust::Str> names) {
+  assert(!names.empty());
+  frame_stack_.push_back(stack_.size());
+  auto name = std::string_view{type_name_.begin(), type_name_.end()};
+  const auto &ty_ptr = zeek::id::find_type(name);
+  auto rt = zeek::cast_intrusive<zeek::RecordType>(ty_ptr);
+
+  std::vector<std::string> field_names;
+  field_names.reserve(names.size());
+  for (const auto &n : names)
+    field_names.emplace_back(n.data(), n.size());
+
+  auto field_offset = rt->FieldOffset(field_names[0].c_str());
+  if (field_offset < 0)
+    throw UnknownField(field_names[0]);
+  type_stack_.push_back(rt->GetFieldType(field_offset));
+
+  record_contexts_.push_back({std::move(rt), std::move(field_names), 0});
+}
+
+void ValBuilder::next_field() {
+  assert(!type_stack_.empty());
+  type_stack_.pop_back();
+  assert(!record_contexts_.empty());
+  auto &ctx = record_contexts_.back();
+  ctx.field_idx++;
+  assert(ctx.field_idx < ctx.field_names.size());
+  auto &name = ctx.field_names[ctx.field_idx];
+  auto field_offset = ctx.record_type->FieldOffset(name.c_str());
+  if (field_offset < 0)
+    throw UnknownField(name);
+  type_stack_.push_back(ctx.record_type->GetFieldType(field_offset));
+}
+
+void ValBuilder::end_record() {
+  assert(!type_stack_.empty());
+  type_stack_.pop_back();
+  assert(!record_contexts_.empty());
+  auto ctx = std::move(record_contexts_.back());
+  record_contexts_.pop_back();
+  assert(!frame_stack_.empty());
+  auto frame = frame_stack_.back();
+  frame_stack_.pop_back();
+
+  assert(stack_.size() - frame == ctx.field_names.size());
+  auto rec = zeek::make_intrusive<zeek::RecordVal>(ctx.record_type);
+
+  for (size_t i = 0; i < ctx.field_names.size(); ++i) {
+    auto idx = ctx.record_type->FieldOffset(ctx.field_names[i].c_str());
+    rec->Assign(idx, std::move(stack_[frame + i]));
+  }
+  stack_.erase(stack_.begin() + frame, stack_.end());
+
+  push_val(std::move(rec));
+}
+
+void ValBuilder::begin_set() {
+  frame_stack_.push_back(stack_.size());
+  auto tt = zeek::cast_intrusive<zeek::TableType>(current_type());
+  table_contexts_.push_back({std::move(tt)});
+}
+
+void ValBuilder::end_set() {
+  assert(!table_contexts_.empty());
+  table_contexts_.pop_back();
+  assert(!frame_stack_.empty());
+  auto frame = frame_stack_.back();
+  frame_stack_.pop_back();
+
+  auto ty = zeek::cast_intrusive<zeek::TableType>(current_type());
   auto t = zeek::make_intrusive<zeek::TableVal>(std::move(ty));
 
-  auto keys = std::move(*keys_).data();
-  auto values = std::move(*values_).data();
+  for (auto i = frame; i < stack_.size(); ++i)
+    t->Assign(std::move(stack_[i]), nullptr);
 
-  if (keys.size() != values.size())
-    throw KeyValueInconsistent(keys.size(), values.size());
+  stack_.erase(stack_.begin() + frame, stack_.end());
+  push_val(std::move(t));
+}
 
-  for (size_t i = 0; i < keys.size(); ++i) {
-    auto &k = keys[i];
-    auto &v = values[i];
-    t->Assign(std::move(k), std::move(v));
-  }
+void ValBuilder::begin_table() {
+  frame_stack_.push_back(stack_.size());
+  auto tt = zeek::cast_intrusive<zeek::TableType>(current_type());
+  type_stack_.push_back(tt->Yield());
+  table_contexts_.push_back({std::move(tt)});
+}
 
-  return wrap(std::move(t));
+void ValBuilder::end_table() {
+  assert(!table_contexts_.empty());
+  table_contexts_.pop_back();
+  assert(!type_stack_.empty());
+  type_stack_.pop_back();
+  assert(!frame_stack_.empty());
+  auto frame = frame_stack_.back();
+  frame_stack_.pop_back();
+
+  auto ty = zeek::cast_intrusive<zeek::TableType>(current_type());
+  auto t = zeek::make_intrusive<zeek::TableVal>(std::move(ty));
+
+  auto count = stack_.size() - frame;
+  if (count % 2 != 0)
+    throw KeyValueInconsistent(count / 2 + 1, count / 2);
+
+  for (auto i = frame; i < stack_.size(); i += 2)
+    t->Assign(std::move(stack_[i]), std::move(stack_[i + 1]));
+
+  stack_.erase(stack_.begin() + frame, stack_.end());
+  push_val(std::move(t));
+}
+
+void ValBuilder::begin_key() {
+  assert(!table_contexts_.empty());
+  frame_stack_.push_back(stack_.size());
+  auto &ctx = table_contexts_.back();
+  ctx.key_idx = 0;
+  auto &idx_types = ctx.table_type->GetIndexTypes();
+  assert(!idx_types.empty());
+  type_stack_.push_back(idx_types[0]);
+}
+
+void ValBuilder::next_in_key() {
+  assert(!type_stack_.empty());
+  type_stack_.pop_back();
+  assert(!table_contexts_.empty());
+  auto &ctx = table_contexts_.back();
+  ctx.key_idx++;
+  auto &idx_types = ctx.table_type->GetIndexTypes();
+  assert(ctx.key_idx < idx_types.size());
+  type_stack_.push_back(idx_types[ctx.key_idx]);
+}
+
+void ValBuilder::end_key() {
+  assert(!type_stack_.empty());
+  type_stack_.pop_back();
+  assert(!frame_stack_.empty());
+  auto frame = frame_stack_.back();
+  frame_stack_.pop_back();
+
+  auto list = zeek::make_intrusive<zeek::ListVal>(zeek::TYPE_ANY);
+  for (auto i = frame; i < stack_.size(); ++i)
+    list->Append(std::move(stack_[i]));
+
+  stack_.erase(stack_.begin() + frame, stack_.end());
+  push_val(std::move(list));
+}
+
+void ValBuilder::begin_list() { frame_stack_.push_back(stack_.size()); }
+
+void ValBuilder::end_list() {
+  assert(!frame_stack_.empty());
+  auto frame = frame_stack_.back();
+  frame_stack_.pop_back();
+
+  auto list = zeek::make_intrusive<zeek::ListVal>(zeek::TYPE_ANY);
+  for (auto i = frame; i < stack_.size(); ++i)
+    list->Append(std::move(stack_[i]));
+
+  stack_.erase(stack_.begin() + frame, stack_.end());
+  push_val(std::move(list));
+}
+
+std::unique_ptr<zeek::ValPtr> ValBuilder::finish() {
+  assert(stack_.size() == 1);
+  assert(type_stack_.size() == 1);
+  assert(frame_stack_.empty());
+  assert(table_contexts_.empty());
+  assert(record_contexts_.empty());
+  auto result = std::move(stack_.back());
+  stack_.pop_back();
+  return wrap(std::move(result));
 }
 
 std::unique_ptr<zeek::TypePtr> make_vector_type(const zeek::TypePtr &yield) {

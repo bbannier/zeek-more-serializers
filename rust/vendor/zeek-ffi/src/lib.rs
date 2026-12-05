@@ -64,12 +64,10 @@ pub mod support {
     pub use crate::ByteBufferWriter;
     pub use crate::ffi::{
         ByteBuffer, PluginWrapper, TableEntry, TableIterator, TypePtr, TypePtrVector, TypedZVal,
-        ValPtrVector, analyzer_confirm, analyzer_conn_val, analyzer_enqueue_conn_event,
+        ValBuilder, ValPtrVector, analyzer_confirm, analyzer_conn_val, analyzer_enqueue_conn_event,
         event_add_metadata, event_handler_exists, event_make, event_name,
-        event_registry_lookup_event_arg_type, event_registry_lookup_metadata, make_addr, make_bool,
-        make_count, make_double, make_enum, make_int, make_interval, make_list, make_null,
-        make_pattern, make_port, make_record, make_set, make_string, make_subnet, make_table,
-        make_time, make_vector, val_manager_port, zeek_id_find_type,
+        event_registry_lookup_event_arg_type, event_registry_lookup_metadata, val_manager_port,
+        zeek_id_find_type,
     };
 }
 
@@ -388,68 +386,49 @@ mod ffi {
         unsafe fn vec_val_at(val: &VectorVal, idx: u32) -> TypedZVal;
         unsafe fn record_get_field(val: &RecordVal, idx: i32) -> TypedZVal;
 
-        #[must_use]
-        fn make_null() -> UniquePtr<ValPtr>;
-
-        #[must_use]
-        fn make_bool(x: bool) -> UniquePtr<ValPtr>;
-
-        #[must_use]
-        fn make_count(x: u64) -> UniquePtr<ValPtr>;
-
-        #[must_use]
-        fn make_int(x: i64) -> UniquePtr<ValPtr>;
-
-        #[must_use]
-        fn make_double(x: f64) -> UniquePtr<ValPtr>;
-
-        #[must_use]
-        fn make_string(x: &[u8]) -> UniquePtr<ValPtr>;
-
-        #[must_use]
-        fn make_pattern(exact: &str, anywhere: &str) -> UniquePtr<ValPtr>;
-
-        #[must_use]
-        fn make_interval(secs: f64) -> UniquePtr<ValPtr>;
-
-        #[must_use]
-        fn make_time(secs: f64) -> UniquePtr<ValPtr>;
-
-        #[must_use]
-        fn make_vector(xs: UniquePtr<ValPtrVector>, vector_type: &TypePtr) -> UniquePtr<ValPtr>;
-
-        #[must_use]
-        fn make_set(keys: UniquePtr<ValPtrVector>, table_type: &TypePtr) -> UniquePtr<ValPtr>;
-
-        #[must_use]
-        fn make_table(
-            keys: UniquePtr<ValPtrVector>,
-            values: UniquePtr<ValPtrVector>,
-            table_type: &TypePtr,
-        ) -> UniquePtr<ValPtr>;
-
-        #[must_use]
-        fn make_list(xs: UniquePtr<ValPtrVector>) -> UniquePtr<ValPtr>;
-
-        #[must_use]
-        fn make_addr(x: &str) -> UniquePtr<ValPtr>;
-
-        #[must_use]
-        fn make_subnet(addr: &str, prefix: u8) -> UniquePtr<ValPtr>;
-
-        #[must_use]
-        fn make_enum(x: u64, ty: &EnumType) -> UniquePtr<ValPtr>;
-
-        #[must_use]
-        fn make_port(num: u32, proto: TransportProto) -> UniquePtr<ValPtr>;
-
-        fn make_record(
-            names: &[&str],
-            data: UniquePtr<ValPtrVector>,
-            ty: &TypePtr,
-        ) -> Result<UniquePtr<ValPtr>>;
-
         fn to_owned_type(ty: &TypePtr) -> UniquePtr<TypePtr>;
+
+        type ValBuilder;
+        #[Self = "ValBuilder"]
+        #[must_use]
+        fn make(root_type: &TypePtr) -> UniquePtr<ValBuilder>;
+
+        fn push_null(self: Pin<&mut ValBuilder>);
+        fn push_bool(self: Pin<&mut ValBuilder>, x: bool);
+        fn push_count(self: Pin<&mut ValBuilder>, x: u64);
+        fn push_int(self: Pin<&mut ValBuilder>, x: i64);
+        fn push_double(self: Pin<&mut ValBuilder>, x: f64);
+        fn push_string(self: Pin<&mut ValBuilder>, x: &[u8]);
+        fn push_pattern(self: Pin<&mut ValBuilder>, exact: &str, anywhere: &str);
+        fn push_interval(self: Pin<&mut ValBuilder>, secs: f64);
+        fn push_time(self: Pin<&mut ValBuilder>, secs: f64);
+        fn push_addr(self: Pin<&mut ValBuilder>, x: &str);
+        fn push_subnet(self: Pin<&mut ValBuilder>, addr: &str, prefix: u8);
+        fn push_enum(self: Pin<&mut ValBuilder>, type_name: &str, x: u64);
+        fn push_port(self: Pin<&mut ValBuilder>, num: u32, proto: TransportProto);
+
+        fn begin_vector(self: Pin<&mut ValBuilder>);
+        fn end_vector(self: Pin<&mut ValBuilder>);
+
+        fn begin_record(self: Pin<&mut ValBuilder>, type_name: &str, names: &[&str]);
+        fn next_field(self: Pin<&mut ValBuilder>);
+        fn end_record(self: Pin<&mut ValBuilder>);
+
+        fn begin_set(self: Pin<&mut ValBuilder>);
+        fn end_set(self: Pin<&mut ValBuilder>);
+
+        fn begin_table(self: Pin<&mut ValBuilder>);
+        fn end_table(self: Pin<&mut ValBuilder>);
+
+        fn begin_key(self: Pin<&mut ValBuilder>);
+        fn next_in_key(self: Pin<&mut ValBuilder>);
+        fn end_key(self: Pin<&mut ValBuilder>);
+
+        fn begin_list(self: Pin<&mut ValBuilder>);
+        fn end_list(self: Pin<&mut ValBuilder>);
+
+        #[must_use]
+        fn finish(self: Pin<&mut ValBuilder>) -> UniquePtr<ValPtr>;
 
         #[must_use]
         fn make_vector_type(yield_: &TypePtr) -> UniquePtr<TypePtr>;

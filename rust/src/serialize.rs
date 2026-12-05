@@ -153,8 +153,10 @@ impl<'a> ToSchema<'a, Human> for zeek::cluster::Event {
 impl<'de> FromSchema<'de, Binary> for cxx::UniquePtr<zeek::ValPtr> {
     type Schema = zeek_ffi::Val<'de>;
     fn from_schema(schema: Self::Schema, typ: Option<&zeek::TypePtr>) -> Result<Self> {
-        let val = schema.to_valptr(typ)?;
-        Ok(val)
+        let ty = typ.ok_or(zeek_ffi::Error::InsufficientTypeInformation)?;
+        let mut b = zeek_ffi::support::ValBuilder::make(ty);
+        schema.build(b.pin_mut())?;
+        Ok(b.pin_mut().finish())
     }
 }
 

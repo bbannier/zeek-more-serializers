@@ -1,4 +1,4 @@
-use crate::{UniquePtr, wrap_unsafe, zeek};
+use crate::wrap_unsafe;
 use core::slice;
 use ipnetwork::IpNetwork;
 use num_traits::cast::FromPrimitive;
@@ -8,6 +8,7 @@ use std::{
     borrow::Cow,
     collections::{BTreeMap, BTreeSet},
     net::IpAddr,
+    pin::Pin,
 };
 
 use time::{Duration, OffsetDateTime};
@@ -245,276 +246,91 @@ pub enum Val<'a> {
 }
 
 impl Val<'_> {
-    /// Convert the value into a Zeek value pointer.
-    ///
-    /// Passing `None` for `ty` implies `any` target type.
+    /// Populate a [`ValBuilder`](ffi::ValBuilder) with this value.
     ///
     /// # Errors
     ///
     /// Returns an error if the conversion of the value or any of its parts fail.
-    #[allow(clippy::too_many_lines)]
-    pub fn to_valptr(self, ty_orig: Option<&ffi::TypePtr>) -> Result<UniquePtr<ffi::ValPtr>> {
-        // We need special treatment for deserializing to an `any` since we might not have enough
-        // type information (e.g., for empty containers)
-        //
-        // TODO(bbannier): Ideally we wouldn't need to look at the dest type `ty` here at all, but
-        // unfortunately Zeek requires more typing than we would like.
-        //
-        // TODO(bbannier): Revisit this once treatment of empty containers improves in Zeek, see
-        // https://github.com/zeek/zeek/issues/5114 and https://github.com/zeek/zeek/issues/5115.
-        //
-        // Map `TYPE_ANY` to `None`.
-        let ty = ty_orig.and_then(|t| {
-            t.val()
-                .filter(|ty| !matches!(ty.Tag(), zeek::TypeTag::TYPE_ANY))
-        });
-
-        /// Helper macro to validate that the type tag matches what is expected for deserializing the current `Val`.
-        macro_rules! check_dest_type {
-            ($expected:expr) => {
-                ty.map(crate::ffi::Type::Tag)
-                    .map(|tag| {
-                        use crate::ffi::TypeTag;
-                        if tag == $expected {
-                            Ok(())
-                        } else {
-                            Err(Error::UnexpectedDestType {
-                                expected: $expected,
-                                actual: tag,
-                            })
-                        }
-                    })
-                    .unwrap_or_else(|| Ok(()))?;
-            };
-        }
-
-        Ok(match self {
-            Val::None => ffi::make_null(),
-            Val::Bool(x) => {
-                check_dest_type!(TypeTag::TYPE_BOOL);
-                ffi::make_bool(x)
-            }
-            Val::Count(x) => {
-                check_dest_type!(TypeTag::TYPE_COUNT);
-                ffi::make_count(x)
-            }
-            Val::Int(x) => {
-                check_dest_type!(TypeTag::TYPE_INT);
-                ffi::make_int(x)
-            }
-            Val::Double(x) => {
-                check_dest_type!(TypeTag::TYPE_DOUBLE);
-                ffi::make_double(*x)
-            }
-            Val::String(x) => {
-                check_dest_type!(TypeTag::TYPE_STRING);
-                ffi::make_string(&x)
-            }
-            Val::Pattern { exact, anywhere } => {
-                check_dest_type!(TypeTag::TYPE_PATTERN);
-                ffi::make_pattern(&exact, &anywhere)
-            }
-            Val::Interval(x) => {
-                check_dest_type!(TypeTag::TYPE_INTERVAL);
-                ffi::make_interval(x.as_seconds_f64())
-            }
+    pub fn build(&self, mut b: Pin<&mut ffi::ValBuilder>) -> Result<()> {
+        match self {
+            Val::None => b.push_null(),
+            Val::Bool(x) => b.push_bool(*x),
+            Val::Count(x) => b.push_count(*x),
+            Val::Int(x) => b.push_int(*x),
+            Val::Double(x) => b.push_double(**x),
+            Val::String(x) => b.push_string(x),
+            Val::Pattern { exact, anywhere } => b.push_pattern(exact, anywhere),
+            Val::Interval(x) => b.push_interval(x.as_seconds_f64()),
             Val::Time(x) => {
-                check_dest_type!(TypeTag::TYPE_TIME);
-
                 let offset_ns = x.unix_timestamp_nanos();
                 let offset_ns = f64::from_i128(offset_ns)
                     .ok_or(Error::UnrepresentableTimeOffsetNanos(offset_ns))?;
-                let secs = offset_ns / 1e9;
-                ffi::make_time(secs)
+                b.push_time(offset_ns / 1e9);
             }
-            Val::Addr(x) => {
-                check_dest_type!(TypeTag::TYPE_ADDR);
-                ffi::make_addr(&x.to_string())
-            }
-            Val::Subnet(x) => {
-                check_dest_type!(TypeTag::TYPE_SUBNET);
-                ffi::make_subnet(&x.network().to_string(), x.prefix())
-            }
-            Val::Port { num, proto } => {
-                check_dest_type!(TypeTag::TYPE_PORT);
-                ffi::make_port(num, proto.into())
-            }
-            Val::Enum(id, x) => {
-                check_dest_type!(TypeTag::TYPE_ENUM);
-
-                let ty = zeek::id::find_type(id.name())
-                    .val()
-                    .ok_or(Error::UnknownType(id.name().into()))?;
-
-                let ty = ty
-                    .as_enum_type()
-                    .ok_or_else(|| Error::UnexpectedTypeDefinition {
-                        type_: id.name().into(),
-                        expected: ffi::TypeTag::TYPE_ENUM,
-                        actual: ty.Tag(),
-                    })?;
-                ffi::make_enum(x, ty)
-            }
+            Val::Addr(x) => b.push_addr(&x.to_string()),
+            Val::Subnet(x) => b.push_subnet(&x.network().to_string(), x.prefix()),
+            Val::Port { num, proto } => b.push_port(*num, (*proto).into()),
+            Val::Enum(id, x) => b.push_enum(id.name(), *x),
             Val::Record(id, fields) => {
-                check_dest_type!(TypeTag::TYPE_RECORD);
-
-                let ty = zeek::id::find_type(id.name())
-                    .val()
-                    .ok_or(Error::UnknownType(id.name().into()))?;
-                let ty = ty
-                    .as_record_type()
-                    .ok_or_else(|| Error::UnexpectedTypeDefinition {
-                        type_: id.name().into(),
-                        expected: ffi::TypeTag::TYPE_RECORD,
-                        actual: ty.Tag(),
-                    })?;
-
-                let (names, data): (Vec<_>, Vec<_>) = fields
-                    .into_iter()
-                    .filter_map(|(k, v)| {
-                        let ty = ty.get_field_type(&k)?;
-                        let v = v.to_valptr(Some(ty));
-
-                        Some((k, v))
-                    })
-                    .unzip();
-
-                let mut result = ffi::ValPtrVector::make(data.len());
-
-                for x in data {
-                    result.pin_mut().push(x?);
+                let (names, values): (Vec<_>, Vec<_>) =
+                    fields.iter().map(|(k, v)| (k.as_ref(), v)).unzip();
+                b.as_mut().begin_record(id.name(), &names);
+                for (i, v) in values.iter().enumerate() {
+                    if i > 0 {
+                        b.as_mut().next_field();
+                    }
+                    v.build(b.as_mut())?;
                 }
-
-                let names: Vec<_> = names.iter().map(AsRef::as_ref).collect();
-                ffi::make_record(
-                    &names,
-                    result,
-                    ty_orig.ok_or(Error::InsufficientTypeInformation)?,
-                )?
+                b.end_record();
             }
             Val::Vec(xs) => {
-                check_dest_type!(TypeTag::TYPE_VECTOR);
-
-                let yield_ = ty.and_then(|t| t.as_vector_type()).map_or_else(
-                    || zeek::base_type(zeek::TypeTag::TYPE_ANY),
-                    super::ffi::VectorType::Yield,
-                );
-
-                let mut vals = ffi::ValPtrVector::make(xs.len());
-
+                b.as_mut().begin_vector();
                 for x in xs {
-                    vals.pin_mut().push(x.to_valptr(Some(yield_))?);
+                    x.build(b.as_mut())?;
                 }
-
-                ffi::make_vector(vals, ty_orig.ok_or(Error::InsufficientTypeInformation)?)
+                b.end_vector();
             }
             Val::List(xs) => {
-                // Cannot check the dest type here since Zeek has no concept of a "ListType".
-                // Instead lists are encoded with a `TypeTag == TYPE_LIST`, but with a type of the
-                // list elements.
-
                 if xs.iter().any(|x| matches!(x, Val::None)) {
-                    Err(Error::ValueUnset)?;
+                    return Err(Error::ValueUnset);
                 }
-
-                let mut vals = ffi::ValPtrVector::make(xs.len());
-
+                b.as_mut().begin_list();
                 for x in xs {
-                    vals.pin_mut().push(x.to_valptr(ty_orig)?);
+                    x.build(b.as_mut())?;
                 }
-
-                ffi::make_list(vals)
+                b.end_list();
             }
             Val::Set(xs) => {
-                check_dest_type!(TypeTag::TYPE_TABLE);
-
-                // Cannot encode to `any` target type.
-                let ty_ = ty.ok_or(Error::InsufficientTypeInformation)?;
-                let ty_orig = ty_orig.ok_or(Error::InsufficientTypeInformation)?;
-
-                let tt = if ty_.Tag() == zeek::TypeTag::TYPE_TABLE {
-                    ty_.as_table_type()
-                } else {
-                    None
-                }
-                .ok_or(Error::ValueUnset)?;
-
-                let key_type = tt.GetIndexTypes();
-
-                let mut keys = ffi::ValPtrVector::make(xs.len());
-
-                let mut num_keys = None;
+                b.as_mut().begin_set();
                 for ks in xs {
-                    if key_type.len() != ks.len() {
-                        return Err(Error::InconsistentTableIndex {
-                            expected: key_type.len(),
-                            actual: ks.len(),
-                        });
+                    b.as_mut().begin_key();
+                    for (i, k) in ks.iter().enumerate() {
+                        if i > 0 {
+                            b.as_mut().next_in_key();
+                        }
+                        k.build(b.as_mut())?;
                     }
-
-                    if let Some(num_keys) = num_keys
-                        && num_keys != ks.len()
-                    {
-                        return Err(Error::InconsistentTableIndex {
-                            expected: num_keys,
-                            actual: ks.len(),
-                        });
-                    }
-
-                    num_keys = Some(ks.len());
-
-                    let mut ks_ = ffi::ValPtrVector::make(ks.len());
-                    for (k, ty) in ks.into_iter().zip(key_type) {
-                        ks_.pin_mut().push(k.to_valptr(Some(ty))?);
-                    }
-
-                    keys.pin_mut().push(ffi::make_list(ks_));
+                    b.as_mut().end_key();
                 }
-
-                ffi::make_set(keys, ty_orig)
+                b.end_set();
             }
             Val::Table(xs) => {
-                check_dest_type!(TypeTag::TYPE_TABLE);
-
-                // Cannot encode to `any` target type.
-                let ty = ty.ok_or(Error::InsufficientTypeInformation)?;
-                let ty = if ty.Tag() == ffi::TypeTag::TYPE_TABLE {
-                    ty.as_table_type()
-                } else {
-                    None
-                }
-                .ok_or(Error::ValueUnset)?;
-
-                let mut keys = ffi::ValPtrVector::make(xs.len());
-                let mut values = ffi::ValPtrVector::make(xs.len());
-
-                let yield_type = ty.Yield();
-                let index_types = ty.GetIndexTypes();
-
+                b.as_mut().begin_table();
                 for (ks, v) in xs {
-                    if ks.len() != index_types.len() {
-                        Err(Error::InconsistentTableIndex {
-                            expected: index_types.len(),
-                            actual: ks.len(),
-                        })?;
+                    b.as_mut().begin_key();
+                    for (i, k) in ks.iter().enumerate() {
+                        if i > 0 {
+                            b.as_mut().next_in_key();
+                        }
+                        k.build(b.as_mut())?;
                     }
-
-                    let mut ks_ = ffi::ValPtrVector::make(ks.len());
-                    for (k, ty) in ks.into_iter().zip(index_types) {
-                        ks_.pin_mut().push(k.to_valptr(Some(ty))?);
-                    }
-
-                    keys.pin_mut().push(ffi::make_list(ks_));
-                    values.pin_mut().push(v.to_valptr(Some(yield_type))?);
+                    b.as_mut().end_key();
+                    v.build(b.as_mut())?;
                 }
-
-                ffi::make_table(
-                    keys,
-                    values,
-                    ty_orig.ok_or(Error::InsufficientTypeInformation)?,
-                )
+                b.end_table();
             }
-        })
+        }
+        Ok(())
     }
 
     /// Convert this `Val` into an owned version.

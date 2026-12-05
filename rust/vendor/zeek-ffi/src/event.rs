@@ -60,18 +60,18 @@ impl TryFrom<Event<'_>> for UniquePtr<ffi::Event> {
         for (idx, x) in args.into_iter().enumerate() {
             let ty = event_registry_lookup_event_arg_type(name, idx)
                 .ok_or_else(|| Error::UnknownEventArgType(idx, name.to_owned()))?;
-            args_.pin_mut().push(x.to_valptr(Some(ty))?);
+            let mut b = ffi::ValBuilder::make(ty);
+            x.build(b.pin_mut())?;
+            args_.pin_mut().push(b.pin_mut().finish());
         }
 
         let mut event = ffi::event_make(name, args_)?;
 
         for (id, meta) in meta {
             let id = event_registry_lookup_metadata(id).ok_or(Error::UnknownMetadataId(id))?;
-            ffi::event_add_metadata(
-                event.pin_mut(),
-                id.IdVal(),
-                meta.to_valptr(Some(id.Type()))?,
-            );
+            let mut b = ffi::ValBuilder::make(id.Type());
+            meta.build(b.pin_mut())?;
+            ffi::event_add_metadata(event.pin_mut(), id.IdVal(), b.pin_mut().finish());
         }
 
         Ok(event)

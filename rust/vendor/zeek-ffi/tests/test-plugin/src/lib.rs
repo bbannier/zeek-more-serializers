@@ -63,9 +63,12 @@ fn sum_bif(_frame: Pin<&mut zeek::detail::Frame>, args: &zeek::Args) -> UniquePt
         return UniquePtr::null();
     };
 
-    Val::from(sum(a, b))
-        .to_valptr(None)
-        .unwrap_or_else(|_| UniquePtr::null())
+    let ty = zeek::base_type(zeek::TypeTag::TYPE_COUNT);
+    let mut builder = zeek_ffi::support::ValBuilder::make(ty);
+    if Val::from(sum(a, b)).build(builder.pin_mut()).is_err() {
+        return UniquePtr::null();
+    }
+    builder.pin_mut().finish()
 }
 
 fn check_round_trip() {
@@ -104,7 +107,9 @@ fn check_round_trip() {
 
             {
                 // Check value roundtrip.
-                let x = x0.clone().to_valptr(Some(&*ty))?;
+                let mut builder = zeek_ffi::support::ValBuilder::make(&ty);
+                x0.build(builder.pin_mut())?;
+                let x = builder.pin_mut().finish();
                 let x = x.val().ok_or(Error::ValueUnset)?;
                 let x1: Val = x.try_into()?;
 
@@ -122,7 +127,9 @@ fn vector() {
     assert_eq!(ty.val().unwrap().Tag(), TypeTag::TYPE_VECTOR);
 
     let val = Val::Vec(vec![Val::Count(42)]);
-    let x0 = val.clone().to_valptr(Some(&ty)).unwrap();
+    let mut builder = zeek_ffi::support::ValBuilder::make(&ty);
+    val.build(builder.pin_mut()).unwrap();
+    let x0 = builder.pin_mut().finish();
     let x0 = x0.val().unwrap();
     let x1 = x0.try_into().unwrap();
     assert_eq!(val, x1);
@@ -137,7 +144,9 @@ fn subnet() {
     .into_boxed_slice();
 
     let val = Val::Set([i].into_iter().collect());
-    let x0 = val.clone().to_valptr(Some(&ty)).unwrap();
+    let mut builder = zeek_ffi::support::ValBuilder::make(&ty);
+    val.build(builder.pin_mut()).unwrap();
+    let x0 = builder.pin_mut().finish();
     let x1: Val = x0.val().unwrap().try_into().unwrap();
     assert_eq!(val, x1);
 }

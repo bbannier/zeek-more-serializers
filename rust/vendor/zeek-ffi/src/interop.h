@@ -71,6 +71,70 @@ public:
 using ValPtrVector = PtrVector<zeek::ValPtr>;
 using TypePtrVector = PtrVector<zeek::TypePtr>;
 
+/// Stack-based builder for constructing Zeek values. Callers must ensure
+/// begin/end calls are balanced and that next_field/next_in_key are called the
+/// correct number of times; violations are caught by asserts in debug builds.
+class ValBuilder {
+  std::vector<zeek::ValPtr> stack_;
+  std::vector<zeek::TypePtr> type_stack_;
+  std::vector<size_t> frame_stack_;
+
+  struct TableContext {
+    zeek::TableTypePtr table_type;
+    size_t key_idx = 0;
+  };
+  std::vector<TableContext> table_contexts_;
+
+  struct RecordContext {
+    zeek::RecordTypePtr record_type;
+    std::vector<std::string> field_names;
+    size_t field_idx = 0;
+  };
+  std::vector<RecordContext> record_contexts_;
+
+  void push_val(zeek::ValPtr val);
+  const zeek::TypePtr &current_type() const;
+
+public:
+  static std::unique_ptr<ValBuilder> make(const zeek::TypePtr &root_type);
+
+  void push_null();
+  void push_bool(bool x);
+  void push_count(uint64_t x);
+  void push_int(int64_t x);
+  void push_double(double x);
+  void push_string(rust::Slice<const uint8_t> x);
+  void push_pattern(rust::Str exact, rust::Str anywhere);
+  void push_interval(double secs);
+  void push_time(double secs);
+  void push_addr(rust::Str x);
+  void push_subnet(rust::Str addr, uint8_t prefix);
+  void push_enum(rust::Str type_name, uint64_t x);
+  void push_port(uint32_t num, TransportProto proto);
+
+  void begin_vector();
+  void end_vector();
+
+  void begin_record(rust::Str type_name, rust::Slice<const rust::Str> names);
+  void next_field();
+  void end_record();
+
+  void begin_set();
+  void end_set();
+
+  void begin_table();
+  void end_table();
+
+  void begin_key();
+  void next_in_key();
+  void end_key();
+
+  void begin_list();
+  void end_list();
+
+  std::unique_ptr<zeek::ValPtr> finish();
+};
+
 struct TableIterator {
   TableIterator(const zeek::TableVal &table) : dict(table.Get()) {
     if (dict) {
@@ -119,36 +183,6 @@ std::unique_ptr<zeek::TypeList>
 make_typelist(rust::Slice<zeek::TypePtr *const> xs);
 
 std::unique_ptr<zeek::TypePtr> to_owned_type(const zeek::TypePtr &ty);
-
-std::unique_ptr<zeek::ValPtr> make_null();
-std::unique_ptr<zeek::ValPtr> make_bool(bool x);
-std::unique_ptr<zeek::ValPtr> make_count(uint64_t x);
-std::unique_ptr<zeek::ValPtr> make_int(int64_t x);
-std::unique_ptr<zeek::ValPtr> make_double(double x);
-std::unique_ptr<zeek::ValPtr> make_string(rust::Slice<const uint8_t> x);
-std::unique_ptr<zeek::ValPtr> make_pattern(rust::Str exact, rust::Str anywhere);
-std::unique_ptr<zeek::ValPtr> make_interval(double x);
-std::unique_ptr<zeek::ValPtr> make_time(double x);
-std::unique_ptr<zeek::ValPtr> make_vector(std::unique_ptr<ValPtrVector> xs,
-                                          const zeek::TypePtr &vector_type);
-std::unique_ptr<zeek::ValPtr> make_list(std::unique_ptr<ValPtrVector> xs);
-std::unique_ptr<zeek::ValPtr> make_addr(rust::Str x);
-std::unique_ptr<zeek::ValPtr> make_subnet(rust::Str x, uint8_t prefix);
-std::unique_ptr<zeek::ValPtr> make_enum(uint64_t x, const zeek::EnumType &ty);
-std::unique_ptr<zeek::ValPtr> make_port(uint32_t num, TransportProto proto);
-std::unique_ptr<zeek::ValPtr> make_record(rust::Slice<const rust::Str> names,
-                                          std::unique_ptr<ValPtrVector> data,
-                                          const zeek::TypePtr &record_type);
-std::unique_ptr<zeek::ValPtr> make_set(std::unique_ptr<ValPtrVector> keys,
-                                       const zeek::TypePtr &table_type);
-std::unique_ptr<zeek::ValPtr> make_table(std::unique_ptr<ValPtrVector> keys,
-                                         std::unique_ptr<ValPtrVector> values,
-                                         const zeek::TypePtr &table_type);
-
-std::unique_ptr<zeek::TypePtr> make_vector_type(const zeek::TypePtr &yield);
-std::unique_ptr<zeek::TypePtr>
-make_table_type(std::unique_ptr<TypePtrVector> key,
-                std::unique_ptr<zeek::TypePtr> val);
 
 std::unique_ptr<zeek::TypePtr> to_owned_type(const zeek::TypePtr &ty);
 
