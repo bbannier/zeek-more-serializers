@@ -201,8 +201,11 @@ rust::Str event_name(const zeek::cluster::Event &event);
 std::unique_ptr<zeek::cluster::Event>
 event_make(rust::Str name, std::unique_ptr<support::ValPtrVector> args);
 
-bool event_add_metadata(zeek::cluster::Event &event, const zeek::EnumValPtr &id,
-                        std::unique_ptr<zeek::ValPtr> val);
+std::unique_ptr<zeek::cluster::Event>
+event_make_with_metadata(rust::Str name,
+                         std::unique_ptr<support::ValPtrVector> args,
+                         rust::Slice<const uint64_t> meta_ids,
+                         std::unique_ptr<support::ValPtrVector> meta_vals);
 
 const zeek::EventMetadataDescriptor *
 event_registry_lookup_metadata(uint64_t id);

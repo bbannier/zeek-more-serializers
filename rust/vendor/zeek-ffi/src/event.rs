@@ -2,9 +2,7 @@ use std::collections::BTreeMap;
 
 use cxx::UniquePtr;
 
-use crate::{
-    Error, Result, Val, event_registry_lookup_event_arg_type, event_registry_lookup_metadata, ffi,
-};
+use crate::{Error, Result, Val, event_registry_lookup_event_arg_type, ffi};
 
 /// Rust type modelling `zeek::cluster::Event`.
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -65,15 +63,23 @@ impl TryFrom<Event<'_>> for UniquePtr<ffi::Event> {
             b.pin_mut().finish_into(args_.pin_mut());
         }
 
-        let mut event = ffi::event_make(name, args_)?;
-
-        for (id, meta) in meta {
-            let id = event_registry_lookup_metadata(id).ok_or(Error::UnknownMetadataId(id))?;
-            let mut b = ffi::ValBuilder::make(id.Type());
-            meta.build(b.pin_mut())?;
-            ffi::event_add_metadata(event.pin_mut(), id.IdVal(), b.pin_mut().finish());
+        if meta.is_empty() {
+            return Ok(ffi::event_make(name, args_)?);
         }
 
-        Ok(event)
+        let mut meta_ids = Vec::with_capacity(meta.len());
+        let mut meta_vals = ffi::ValPtrVector::make(meta.len());
+        for (id, val) in meta {
+            meta_ids.push(id);
+            let desc =
+                crate::event_registry_lookup_metadata(id).ok_or(Error::UnknownMetadataId(id))?;
+            let mut b = ffi::ValBuilder::make(desc.Type());
+            val.build(b.pin_mut())?;
+            b.pin_mut().finish_into(meta_vals.pin_mut());
+        }
+
+        Ok(ffi::event_make_with_metadata(
+            name, args_, &meta_ids, meta_vals,
+        )?)
     }
 }

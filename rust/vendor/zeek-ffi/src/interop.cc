@@ -474,9 +474,31 @@ event_make(rust::Str name_, std::unique_ptr<support::ValPtrVector> args_) {
   return std::make_unique<zeek::cluster::Event>(std::move(event));
 }
 
-bool event_add_metadata(zeek::cluster::Event &event, const zeek::EnumValPtr &id,
-                        std::unique_ptr<zeek::ValPtr> val) {
-  return event.AddMetadata(id, std::move(*val));
+std::unique_ptr<zeek::cluster::Event>
+event_make_with_metadata(rust::Str name_,
+                         std::unique_ptr<support::ValPtrVector> args_,
+                         rust::Slice<const uint64_t> meta_ids,
+                         std::unique_ptr<support::ValPtrVector> meta_vals_) {
+  auto name = std::string_view{name_.data(), name_.size()};
+  auto *handler = event_lookup_cached(name);
+  assert(handler);
+
+  zeek::Args args;
+  if (args_)
+    args = std::move(*args_).data();
+
+  zeek::detail::EventMetadataVectorPtr meta;
+  if (meta_vals_ && !meta_ids.empty()) {
+    assert(meta_ids.size() == meta_vals_->size());
+    auto vals = std::move(*meta_vals_).data();
+    meta = std::make_unique<zeek::detail::EventMetadataVector>();
+    meta->reserve(meta_ids.size());
+    for (size_t i = 0; i < meta_ids.size(); ++i)
+      meta->emplace_back(meta_ids[i], std::move(vals[i]));
+  }
+
+  auto event = zeek::cluster::Event(handler, std::move(args), std::move(meta));
+  return std::make_unique<zeek::cluster::Event>(std::move(event));
 }
 
 const zeek::EventMetadataDescriptor *

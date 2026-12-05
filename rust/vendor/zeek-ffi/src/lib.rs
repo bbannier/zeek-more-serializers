@@ -65,7 +65,7 @@ pub mod support {
     pub use crate::ffi::{
         ByteBuffer, PluginWrapper, TableEntry, TableIterator, TypePtr, TypePtrVector, TypedZVal,
         ValBuilder, ValPtrVector, analyzer_confirm, analyzer_conn_val, analyzer_enqueue_conn_event,
-        event_add_metadata, event_handler_exists, event_make, event_name,
+        event_handler_exists, event_make, event_make_with_metadata, event_name,
         event_registry_lookup_event_arg_type, event_registry_lookup_metadata, val_manager_port,
         zeek_id_find_type,
     };
@@ -446,11 +446,12 @@ mod ffi {
         // Event and related accessors.
         fn event_name(event: &Event) -> &str;
         fn event_make(name: &str, args: UniquePtr<ValPtrVector>) -> Result<UniquePtr<Event>>;
-        fn event_add_metadata(
-            event: Pin<&mut Event>,
-            id: &EnumValPtr,
-            val: UniquePtr<ValPtr>,
-        ) -> bool;
+        fn event_make_with_metadata(
+            name: &str,
+            args: UniquePtr<ValPtrVector>,
+            meta_ids: &[u64],
+            meta_vals: UniquePtr<ValPtrVector>,
+        ) -> Result<UniquePtr<Event>>;
 
         #[must_use]
         fn event_registry_lookup_metadata(id: u64) -> *const EventMetadataDescriptor;
