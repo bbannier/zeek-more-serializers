@@ -57,6 +57,7 @@ public:
   PtrVector(PtrVector &&b) noexcept { std::swap(this->vals, b.vals); }
 
   void push(std::unique_ptr<T> x) { vals.emplace_back(std::move(*x)); }
+  void emplace(T val) { vals.emplace_back(std::move(val)); }
 
   static auto make(size_t initial_capacity) {
     auto xs = std::make_unique<PtrVector>();
@@ -94,6 +95,7 @@ class ValBuilder {
 
   void push_val(zeek::ValPtr val);
   const zeek::TypePtr &current_type() const;
+  zeek::ValPtr take_result();
 
 public:
   static std::unique_ptr<ValBuilder> make(const zeek::TypePtr &root_type);
@@ -133,6 +135,7 @@ public:
   void end_list();
 
   std::unique_ptr<zeek::ValPtr> finish();
+  void finish_into(ValPtrVector &vec);
 };
 
 struct TableIterator {

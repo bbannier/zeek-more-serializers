@@ -62,7 +62,7 @@ impl TryFrom<Event<'_>> for UniquePtr<ffi::Event> {
                 .ok_or_else(|| Error::UnknownEventArgType(idx, name.to_owned()))?;
             let mut b = ffi::ValBuilder::make(ty);
             x.build(b.pin_mut())?;
-            args_.pin_mut().push(b.pin_mut().finish());
+            b.pin_mut().finish_into(args_.pin_mut());
         }
 
         let mut event = ffi::event_make(name, args_)?;

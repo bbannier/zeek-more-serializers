@@ -429,6 +429,7 @@ mod ffi {
 
         #[must_use]
         fn finish(self: Pin<&mut ValBuilder>) -> UniquePtr<ValPtr>;
+        fn finish_into(self: Pin<&mut ValBuilder>, vec: Pin<&mut ValPtrVector>);
 
         #[must_use]
         fn make_vector_type(yield_: &TypePtr) -> UniquePtr<TypePtr>;

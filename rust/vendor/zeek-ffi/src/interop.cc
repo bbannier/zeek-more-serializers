@@ -395,7 +395,7 @@ void ValBuilder::end_list() {
   push_val(std::move(list));
 }
 
-std::unique_ptr<zeek::ValPtr> ValBuilder::finish() {
+zeek::ValPtr ValBuilder::take_result() {
   assert(stack_.size() == 1);
   assert(type_stack_.size() == 1);
   assert(frame_stack_.empty());
@@ -403,8 +403,14 @@ std::unique_ptr<zeek::ValPtr> ValBuilder::finish() {
   assert(record_contexts_.empty());
   auto result = std::move(stack_.back());
   stack_.pop_back();
-  return wrap(std::move(result));
+  return result;
 }
+
+std::unique_ptr<zeek::ValPtr> ValBuilder::finish() {
+  return wrap(take_result());
+}
+
+void ValBuilder::finish_into(ValPtrVector &vec) { vec.emplace(take_result()); }
 
 std::unique_ptr<zeek::TypePtr> make_vector_type(const zeek::TypePtr &yield) {
   auto ty = zeek::make_intrusive<zeek::VectorType>(yield);
