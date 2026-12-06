@@ -16,6 +16,8 @@ pub use val::arbitrary_val;
 use core::str;
 use cxx::{CxxVector, UniquePtr};
 use std::{
+    cell::RefCell,
+    collections::HashMap,
     ffi::{CStr, CString},
     io::Write,
     net::IpAddr,
@@ -762,14 +764,30 @@ impl ffi::RE_Matcher {
     }
 }
 
-fn event_registry_lookup_event_arg_type(name: &str, idx: usize) -> Option<&ffi::TypePtr> {
-    unsafe { ffi::event_registry_lookup_event_arg_type(name, idx).as_ref() }
+fn event_registry_lookup_event_arg_type(name: &str, idx: usize) -> Option<&'static ffi::TypePtr> {
+    thread_local! {
+        static CACHE: RefCell<HashMap<String, Vec<Option<&'static ffi::TypePtr>>>> =
+            RefCell::new(HashMap::new());
+    }
+
+    CACHE.with_borrow_mut(|cache| {
+        if let Some(args) = cache.get(name)
+            && let Some(&result) = args.get(idx)
+        {
+            return result;
+        }
+
+        let result = unsafe { ffi::event_registry_lookup_event_arg_type(name, idx).as_ref() };
+        let args = cache.entry(name.to_owned()).or_default();
+        if args.len() <= idx {
+            args.resize(idx + 1, None);
+        }
+        args[idx] = result;
+        result
+    })
 }
 
 fn event_registry_lookup_metadata(id: u64) -> Option<&'static ffi::EventMetadataDescriptor> {
-    use std::cell::RefCell;
-    use std::collections::HashMap;
-
     thread_local! {
         static CACHE: RefCell<HashMap<u64, Option<&'static ffi::EventMetadataDescriptor>>> =
             RefCell::new(HashMap::new());
