@@ -503,19 +503,7 @@ event_make_with_metadata(rust::Str name_,
 
 const zeek::EventMetadataDescriptor *
 event_registry_lookup_metadata(uint64_t id) {
-  // Since Zeek has a bounded set of metadata values we can probably cache all
-  // values as well.
-  static auto cache =
-      std::unordered_map<uint64_t, const zeek::EventMetadataDescriptor *>{};
-
-  if (cache.contains(id))
-    return cache[id];
-
-  auto meta = zeek::event_registry->LookupMetadata(id);
-  if (meta)
-    cache[id] = meta;
-
-  return meta;
+  return zeek::event_registry->LookupMetadata(id);
 }
 
 zeek::TypePtr const *event_registry_lookup_event_arg_type(rust::Str name_,

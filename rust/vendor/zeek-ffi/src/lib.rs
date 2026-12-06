@@ -767,7 +767,19 @@ fn event_registry_lookup_event_arg_type(name: &str, idx: usize) -> Option<&ffi::
 }
 
 fn event_registry_lookup_metadata(id: u64) -> Option<&'static ffi::EventMetadataDescriptor> {
-    unsafe { ffi::event_registry_lookup_metadata(id).as_ref() }
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+
+    thread_local! {
+        static CACHE: RefCell<HashMap<u64, Option<&'static ffi::EventMetadataDescriptor>>> =
+            RefCell::new(HashMap::new());
+    }
+
+    CACHE.with_borrow_mut(|cache| {
+        *cache
+            .entry(id)
+            .or_insert_with(|| unsafe { ffi::event_registry_lookup_metadata(id).as_ref() })
+    })
 }
 
 unsafe impl Send for ffi::PluginWrapper {}
