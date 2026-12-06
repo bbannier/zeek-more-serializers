@@ -63,13 +63,14 @@ pub mod zeek {
 
 /// Helper types for working with C++ API types.
 pub mod support {
-    pub use crate::ByteBufferWriter;
-    pub use crate::ffi::{
-        ByteBuffer, PluginWrapper, TableEntry, TableIterator, TypePtr, TypePtrVector, TypedZVal,
-        ValBuilder, ValPtrVector, analyzer_confirm, analyzer_conn_val, analyzer_enqueue_conn_event,
-        event_handler_exists, event_make, event_make_with_metadata, event_name,
-        event_registry_lookup_event_arg_type, event_registry_lookup_metadata, val_manager_port,
-        zeek_id_find_type,
+    pub use crate::{
+        ByteBufferWriter, event_registry_lookup_event_arg_type, event_registry_lookup_metadata,
+        ffi::{
+            ByteBuffer, PluginWrapper, TableEntry, TableIterator, TypePtr, TypePtrVector,
+            TypedZVal, ValBuilder, ValPtrVector, analyzer_confirm, analyzer_conn_val,
+            analyzer_enqueue_conn_event, event_handler_exists, event_make,
+            event_make_with_metadata, event_name, val_manager_port, zeek_id_find_type,
+        },
     };
 }
 
@@ -764,7 +765,11 @@ impl ffi::RE_Matcher {
     }
 }
 
-fn event_registry_lookup_event_arg_type(name: &str, idx: usize) -> Option<&'static ffi::TypePtr> {
+#[must_use]
+pub fn event_registry_lookup_event_arg_type(
+    name: &str,
+    idx: usize,
+) -> Option<&'static ffi::TypePtr> {
     thread_local! {
         static CACHE: RefCell<HashMap<String, Vec<Option<&'static ffi::TypePtr>>>> =
             RefCell::new(HashMap::new());
@@ -787,7 +792,8 @@ fn event_registry_lookup_event_arg_type(name: &str, idx: usize) -> Option<&'stat
     })
 }
 
-fn event_registry_lookup_metadata(id: u64) -> Option<&'static ffi::EventMetadataDescriptor> {
+#[must_use]
+pub fn event_registry_lookup_metadata(id: u64) -> Option<&'static ffi::EventMetadataDescriptor> {
     thread_local! {
         static CACHE: RefCell<HashMap<u64, Option<&'static ffi::EventMetadataDescriptor>>> =
             RefCell::new(HashMap::new());
