@@ -242,7 +242,7 @@ pub enum Val<'a> {
         exact: Cow<'a, str>,
         anywhere: Cow<'a, str>,
     },
-    Record(TypeId<'a>, BTreeMap<Cow<'a, str>, Val<'a>>),
+    Record(TypeId<'a>, Vec<(Cow<'a, str>, Val<'a>)>),
 }
 
 impl Val<'_> {
