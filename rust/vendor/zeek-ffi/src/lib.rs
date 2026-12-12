@@ -33,6 +33,7 @@ pub use crate::{
     val::{Addr, Subnet, Val},
     zval::TypedZVal,
 };
+pub use cxx;
 pub use ipnetwork::{IpNetwork, Ipv4Network, Ipv6Network};
 
 type Result<T> = std::result::Result<T, Error>;
