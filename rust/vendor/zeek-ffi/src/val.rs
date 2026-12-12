@@ -1,11 +1,13 @@
 use crate::{IntoOwned, wrap_unsafe};
 use core::slice;
+use cxx::UniquePtr;
 use ipnetwork::IpNetwork;
 use num_traits::cast::FromPrimitive;
 use ordered_float::OrderedFloat;
 
 use std::{
     borrow::Cow,
+    cell::OnceCell,
     collections::{BTreeMap, BTreeSet},
     net::IpAddr,
     pin::Pin,
@@ -205,6 +207,7 @@ impl<'a, T: ValInterface> ValConvert<&'a T> for Val<'a> {
 }
 
 /// Rust type modelling `zeek::Val`.
+#[allow(clippy::unsafe_derive_deserialize)] // unsafe is in TryFrom (FFI), unreachable from Deserialize
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, PartialOrd, Ord, PartialEq, Eq, Hash)]
 pub enum Val<'a> {
@@ -246,6 +249,61 @@ pub enum Val<'a> {
 }
 
 impl Val<'_> {
+    /// # Errors
+    ///
+    /// Returns an error if populating the builder fails.
+    pub fn into_valptr_typed(&self, type_: &ffi::TypePtr) -> Result<UniquePtr<ffi::ValPtr>> {
+        let mut builder = ffi::ValBuilder::make(type_);
+        self.build(builder.pin_mut())?;
+        Ok(builder.pin_mut().finish())
+    }
+
+    /// Convert a scalar `Val` into a `ValPtr`.
+    ///
+    /// Only works for variants whose Zeek type can be inferred (scalars).
+    /// For compound types, use [`ValBuilder`](ffi::ValBuilder) directly.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the variant has no corresponding base type or if
+    /// populating the builder fails.
+    pub fn into_valptr(&self) -> Result<UniquePtr<ffi::ValPtr>> {
+        let type_ = self.base_type().ok_or(Error::ValueUnset)?;
+        self.into_valptr_typed(type_)
+    }
+
+    fn base_type(&self) -> Option<&'static ffi::TypePtr> {
+        macro_rules! cached {
+            ($tag:ident) => {{
+                thread_local! {
+                    static CACHE: OnceCell<&'static ffi::TypePtr> = const { OnceCell::new() };
+                }
+                CACHE.with(|c| *c.get_or_init(|| ffi::base_type(ffi::TypeTag::$tag)))
+            }};
+        }
+
+        Some(match self {
+            Val::Bool(_) => cached!(TYPE_BOOL),
+            Val::Count(_) => cached!(TYPE_COUNT),
+            Val::Int(_) => cached!(TYPE_INT),
+            Val::Double(_) => cached!(TYPE_DOUBLE),
+            Val::String(_) => cached!(TYPE_STRING),
+            Val::Addr(_) => cached!(TYPE_ADDR),
+            Val::Subnet(_) => cached!(TYPE_SUBNET),
+            Val::Interval(_) => cached!(TYPE_INTERVAL),
+            Val::Time(_) => cached!(TYPE_TIME),
+            Val::Port { .. } => cached!(TYPE_PORT),
+            Val::Pattern { .. } => cached!(TYPE_PATTERN),
+            Val::None
+            | Val::Enum(..)
+            | Val::Record(..)
+            | Val::Vec(_)
+            | Val::List(_)
+            | Val::Set(_)
+            | Val::Table(_) => return None,
+        })
+    }
+
     /// Populate a [`ValBuilder`](ffi::ValBuilder) with this value.
     ///
     /// # Errors
