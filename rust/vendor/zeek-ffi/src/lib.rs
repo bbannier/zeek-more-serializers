@@ -4,10 +4,13 @@
 
 mod error;
 mod event;
+pub mod opaque;
 pub mod types;
 mod val;
 mod zval;
 
+pub use opaque::Opaque;
+use opaque::release_handle as release_opaque_handle;
 pub use val::ValInterface;
 
 #[cfg(feature = "proptest")]
@@ -442,6 +445,12 @@ mod ffi {
             key: UniquePtr<TypePtrVector>,
             val: UniquePtr<TypePtr>,
         ) -> UniquePtr<TypePtr>;
+
+        type Opaque;
+
+        #[must_use]
+        fn make_opaque(name: &str, id: u64) -> UniquePtr<ValPtr>;
+        fn opaque_id(val: &Val) -> u64;
     }
 
     #[namespace = "::support"]
@@ -492,6 +501,10 @@ mod ffi {
             limit_max: usize,
         );
         fn analyzer_violation(analyzer: Pin<&mut Analyzer>, reason: &str);
+    }
+
+    extern "Rust" {
+        fn release_opaque_handle(id: u64);
     }
 }
 

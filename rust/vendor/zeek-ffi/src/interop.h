@@ -1,8 +1,10 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -10,6 +12,8 @@
 #include "zeek/Dict.h"
 #include "zeek/EventRegistry.h"
 #include "zeek/ID.h"
+#include "zeek/IntrusivePtr.h"
+#include "zeek/OpaqueVal.h"
 #include "zeek/Type.h"
 #include "zeek/Val.h"
 #include "zeek/ZVal.h"
@@ -17,6 +21,8 @@
 #include "zeek/cluster/Event.h"
 
 #include "rust/cxx.h"
+
+void release_opaque_handle(uint64_t id) noexcept;
 
 using zeek::TypeTag;
 
@@ -231,5 +237,37 @@ void analyzer_limit_reached_weird(zeek::analyzer::Analyzer &analyzer,
                                   rust::Str name, size_t limit,
                                   size_t limit_max);
 void analyzer_violation(zeek::analyzer::Analyzer &analyzer, rust::Str reason);
+
+struct Opaque : zeek::OpaqueVal {
+  std::string name;
+  uint64_t id = 0;
+
+  static zeek::OpaqueTypePtr cached_type(const std::string &name) {
+    static std::unordered_map<std::string, zeek::OpaqueTypePtr> cache;
+
+    if (auto it = cache.find(name); it != cache.end())
+      return it->second;
+
+    auto ty = zeek::make_intrusive<zeek::OpaqueType>(name);
+    cache.insert({name, ty});
+    return ty;
+  }
+
+  const char *OpaqueName() const override { return name.c_str(); }
+
+public:
+  Opaque(std::string name, uint64_t id)
+      : OpaqueVal(cached_type(name)), name(std::move(name)), id(id) {}
+  ~Opaque() override { release_opaque_handle(id); }
+};
+
+inline auto make_opaque(rust::Str name, uint64_t id) {
+  return wrap(
+      zeek::make_intrusive<Opaque>(std::string{name.data(), name.size()}, id));
+}
+
+inline auto opaque_id(const zeek::Val &val) {
+  return dynamic_cast<const Opaque &>(val).id;
+}
 
 } // namespace support
