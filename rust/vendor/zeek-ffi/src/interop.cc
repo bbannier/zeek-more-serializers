@@ -210,6 +210,7 @@ void ValBuilder::begin_vector() {
 
 void ValBuilder::end_vector() {
   assert(!type_stack_.empty());
+  auto yield_type = type_stack_.back();
   type_stack_.pop_back();
   assert(!frame_stack_.empty());
   auto frame = frame_stack_.back();
@@ -221,8 +222,7 @@ void ValBuilder::end_vector() {
   for (auto i = frame; i < stack_.size(); ++i) {
     auto &v = stack_[i];
     if (v) {
-      auto ty = v->GetType();
-      elements.emplace_back(zeek::ZVal(std::move(v), ty));
+      elements.emplace_back(zeek::ZVal(std::move(v), yield_type));
     } else {
       elements.emplace_back(std::nullopt);
     }
