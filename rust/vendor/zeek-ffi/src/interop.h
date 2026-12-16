@@ -119,6 +119,7 @@ public:
   void push_subnet(rust::Str addr, uint8_t prefix);
   void push_enum(rust::Str type_name, uint64_t x);
   void push_port(uint32_t num, TransportProto proto);
+  void push_opaque(rust::Str name, uint64_t id);
 
   void begin_vector();
   void end_vector();

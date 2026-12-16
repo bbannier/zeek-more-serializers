@@ -412,6 +412,7 @@ mod ffi {
         fn push_subnet(self: Pin<&mut ValBuilder>, addr: &str, prefix: u8);
         fn push_enum(self: Pin<&mut ValBuilder>, type_name: &str, x: u64);
         fn push_port(self: Pin<&mut ValBuilder>, num: u32, proto: TransportProto);
+        fn push_opaque(self: Pin<&mut ValBuilder>, name: &str, id: u64);
 
         fn begin_vector(self: Pin<&mut ValBuilder>);
         fn end_vector(self: Pin<&mut ValBuilder>);

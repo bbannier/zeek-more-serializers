@@ -27,7 +27,7 @@ impl<T: Send + Sync + 'static> Opaque<T> {
 
     #[must_use]
     pub fn into_valptr(self) -> Option<UniquePtr<ffi::ValPtr>> {
-        Some(ffi::make_opaque(base_type_name::<T>(), self.id))
+        Some(ffi::make_opaque(Self::name(), self.id))
     }
 
     #[must_use]
@@ -40,6 +40,16 @@ impl<T: Send + Sync + 'static> Opaque<T> {
     #[must_use]
     pub fn id(&self) -> u64 {
         self.id
+    }
+
+    #[must_use]
+    pub fn name() -> &'static str {
+        let full = std::any::type_name::<T>();
+        let without_generics = full.split('<').next().unwrap_or(full);
+        without_generics
+            .rsplit("::")
+            .next()
+            .unwrap_or(without_generics)
     }
 }
 
@@ -112,15 +122,6 @@ pub(crate) fn release_handle(id: u64) {
     if let Some(mut guard) = values() {
         guard.remove(id);
     }
-}
-
-fn base_type_name<T: 'static>() -> &'static str {
-    let full = std::any::type_name::<T>();
-    let without_generics = full.split('<').next().unwrap_or(full);
-    without_generics
-        .rsplit("::")
-        .next()
-        .unwrap_or(without_generics)
 }
 
 fn id_to_key(id: u64) -> DefaultKey {

@@ -201,6 +201,11 @@ void ValBuilder::push_port(uint32_t num, TransportProto proto) {
   push_val(zeek::val_mgr->Port(num, proto));
 }
 
+void ValBuilder::push_opaque(rust::Str name, uint64_t id) {
+  push_val(
+      zeek::make_intrusive<Opaque>(std::string{name.data(), name.size()}, id));
+}
+
 void ValBuilder::begin_vector() {
   frame_stack_.push_back(stack_.size());
   auto &ty = current_type();
