@@ -7,7 +7,7 @@ use std::{
 use cxx::UniquePtr;
 use slotmap::{DefaultKey, Key, KeyData, SlotMap};
 
-use crate::ffi;
+use crate::{Error, ffi};
 
 static VALUES: LazyLock<Mutex<SlotMap<DefaultKey, Arc<dyn Any + Send + Sync>>>> =
     LazyLock::new(|| Mutex::new(SlotMap::default()));
@@ -18,11 +18,12 @@ pub struct Opaque<T: Send + Sync + 'static> {
 }
 
 impl<T: Send + Sync + 'static> Opaque<T> {
-    pub fn new(data: T) -> Option<Self> {
+    /// # Errors
+    /// Returns [`Error::OpaqueStoragePoisoned`] if the global store mutex is poisoned.
+    pub fn new(data: T) -> Result<Self, Error> {
         let mut values = values()?;
-        let id = values.insert(data);
-        let val = values.get::<T>(id)?;
-        Some(Opaque { id, val })
+        let (id, val) = values.insert(data);
+        Ok(Opaque { id, val })
     }
 
     #[must_use]
@@ -32,7 +33,7 @@ impl<T: Send + Sync + 'static> Opaque<T> {
 
     #[must_use]
     fn from_id(id: u64) -> Option<Self> {
-        let values = values()?;
+        let values = values().ok()?;
         let val = values.get::<T>(id)?;
         Some(Opaque { id, val })
     }
@@ -78,7 +79,7 @@ impl<T: Send + Sync + 'static> Drop for Opaque<T> {
         // value back. We compare raw data pointers to detect whether the store
         // and local `Arc` still share the same allocation. If they do, nothing
         // was mutated and there is nothing to write back.
-        let Some(mut values) = values() else { return };
+        let Ok(mut values) = values() else { return };
         let Some(entry) = values.0.get_mut(id_to_key(self.id)) else {
             return;
         };
@@ -105,8 +106,10 @@ impl Values<'_> {
         Arc::clone(self.0.get(id_to_key(id))?).downcast().ok()
     }
 
-    fn insert<T: Send + Sync + 'static>(&mut self, data: T) -> u64 {
-        self.0.insert(Arc::new(data)).data().as_ffi()
+    fn insert<T: Send + Sync + 'static>(&mut self, data: T) -> (u64, Arc<T>) {
+        let val = Arc::new(data);
+        let id = self.0.insert(Arc::clone(&val) as _).data().as_ffi();
+        (id, val)
     }
 
     fn remove(&mut self, id: u64) {
@@ -114,12 +117,15 @@ impl Values<'_> {
     }
 }
 
-fn values() -> Option<Values<'static>> {
-    VALUES.lock().ok().map(Values)
+fn values() -> Result<Values<'static>, Error> {
+    VALUES
+        .lock()
+        .map(Values)
+        .map_err(|_| Error::OpaqueStoragePoisoned)
 }
 
 pub(crate) fn release_handle(id: u64) {
-    if let Some(mut guard) = values() {
+    if let Ok(mut guard) = values() {
         guard.remove(id);
     }
 }

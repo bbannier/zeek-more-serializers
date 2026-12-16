@@ -80,6 +80,9 @@ pub enum Error {
     #[error("IP network error: {0}")]
     IpNetworkError(#[from] IpNetworkError),
 
+    #[error("opaque storage unavailable")]
+    OpaqueStoragePoisoned,
+
     #[error("should never happen")]
     Infallible(#[from] Infallible),
 
