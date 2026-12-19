@@ -44,7 +44,7 @@ pub mod zeek {
         AddrVal, Args, EnumType, EnumVal, EnumValPtr, EventMetadataDescriptor, ListVal, PatternVal,
         PortVal, RE_Matcher, RecordType, RecordVal, StringVal, SubNetVal, TableType, TableTypePtr,
         TableVal, Type, TypeList, TypeListPtr, TypePtr, TypeTag, Val, ValPtr, VectorType,
-        VectorVal, ZVal, base_type,
+        VectorVal, ZVal, base_type, make_vector_type,
     };
 
     pub mod analyzer {
