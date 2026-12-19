@@ -307,6 +307,16 @@ impl Val<'_> {
         self.into_valptr_typed(type_)
     }
 
+    /// Convert a `Val::Vec` into a `ValPtr` using element type `T`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the value is not a `Vec` or building fails.
+    pub fn vec_into_valptr<T: ZeekType>(&self) -> Result<UniquePtr<ffi::ValPtr>> {
+        let vec_type = ffi::make_vector_type(T::zeek_type());
+        self.into_valptr_typed(&vec_type)
+    }
+
     fn base_type(&self) -> Option<&'static ffi::TypePtr> {
         macro_rules! cached {
             ($tag:ident) => {{

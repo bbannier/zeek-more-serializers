@@ -2,6 +2,8 @@
 
 #![allow(dead_code)]
 
+use std::borrow::Cow;
+
 mod error;
 mod event;
 pub mod opaque;
@@ -34,7 +36,25 @@ pub use crate::{
     zval::TypedZVal,
 };
 pub use cxx;
+
+/// Byte buffer that maps to a Zeek `string`. Borrowed on input, owned on output.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Bytes<'a>(pub Cow<'a, [u8]>);
+
+impl std::ops::Deref for Bytes<'_> {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl From<Vec<u8>> for Bytes<'_> {
+    fn from(v: Vec<u8>) -> Self {
+        Self(Cow::Owned(v))
+    }
+}
 pub use ipnetwork::{IpNetwork, Ipv4Network, Ipv6Network};
+pub use time::{Duration, OffsetDateTime};
 
 type Result<T> = std::result::Result<T, Error>;
 
@@ -584,7 +604,7 @@ impl<'a> ffi::TableEntry<'a> {
 }
 
 impl ffi::VectorVal {
-    fn iter(&self) -> VectorValIter<'_> {
+    pub fn iter(&self) -> VectorValIter<'_> {
         VectorValIter {
             vec: self,
             index: 0,
