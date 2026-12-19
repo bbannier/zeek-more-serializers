@@ -17,6 +17,41 @@ use time::{Duration, OffsetDateTime};
 
 use crate::{Error, Result, TransportProto, ffi, types::TypeId};
 
+/// Maps a Rust type to its corresponding Zeek base type.
+pub trait ZeekType {
+    fn zeek_type() -> &'static ffi::TypePtr;
+}
+
+macro_rules! impl_zeek_type {
+    ($($ty:ty => $tag:ident),* $(,)?) => {
+        $(impl ZeekType for $ty {
+            fn zeek_type() -> &'static ffi::TypePtr {
+                thread_local! {
+                    static CACHE: OnceCell<&'static ffi::TypePtr> = const { OnceCell::new() };
+                }
+                CACHE.with(|c| *c.get_or_init(|| ffi::base_type(ffi::TypeTag::$tag)))
+            }
+        })*
+    };
+}
+
+impl_zeek_type!(
+    bool => TYPE_BOOL,
+    u8 => TYPE_COUNT,
+    u16 => TYPE_COUNT,
+    u32 => TYPE_COUNT,
+    u64 => TYPE_COUNT,
+    i8 => TYPE_INT,
+    i16 => TYPE_INT,
+    i32 => TYPE_INT,
+    i64 => TYPE_INT,
+    f64 => TYPE_DOUBLE,
+    Addr => TYPE_ADDR,
+    Subnet => TYPE_SUBNET,
+    Duration => TYPE_INTERVAL,
+    OffsetDateTime => TYPE_TIME,
+);
+
 /// Trait so we code can work with both `ffi::Val` and `ffi::ZVal`.
 pub trait ValInterface {
     fn as_bool(&self) -> bool;
@@ -283,15 +318,15 @@ impl Val<'_> {
         }
 
         Some(match self {
-            Val::Bool(_) => cached!(TYPE_BOOL),
-            Val::Count(_) => cached!(TYPE_COUNT),
-            Val::Int(_) => cached!(TYPE_INT),
-            Val::Double(_) => cached!(TYPE_DOUBLE),
+            Val::Bool(_) => bool::zeek_type(),
+            Val::Count(_) => u64::zeek_type(),
+            Val::Int(_) => i64::zeek_type(),
+            Val::Double(_) => f64::zeek_type(),
             Val::String(_) => cached!(TYPE_STRING),
-            Val::Addr(_) => cached!(TYPE_ADDR),
-            Val::Subnet(_) => cached!(TYPE_SUBNET),
-            Val::Interval(_) => cached!(TYPE_INTERVAL),
-            Val::Time(_) => cached!(TYPE_TIME),
+            Val::Addr(_) => Addr::zeek_type(),
+            Val::Subnet(_) => Subnet::zeek_type(),
+            Val::Interval(_) => Duration::zeek_type(),
+            Val::Time(_) => OffsetDateTime::zeek_type(),
             Val::Port { .. } => cached!(TYPE_PORT),
             Val::Pattern { .. } => cached!(TYPE_PATTERN),
             Val::None

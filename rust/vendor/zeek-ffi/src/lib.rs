@@ -30,7 +30,7 @@ use std::{
 pub use crate::{
     error::Error,
     event::Event,
-    val::{Addr, Subnet, Val},
+    val::{Addr, Subnet, Val, ZeekType},
     zval::TypedZVal,
 };
 pub use cxx;
