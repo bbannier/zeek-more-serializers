@@ -1564,18 +1564,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "xtask"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "cargo_metadata",
- "cargo_toml",
- "clap",
- "scratch",
- "serde",
-]
-
-[[package]]
 name = "zeek-ffi"
 version = "0.1.0"
 dependencies = [
@@ -1604,6 +1592,17 @@ dependencies = [
  "serde_json",
  "thiserror",
  "zeek-ffi",
+]
+
+[[package]]
+name = "zeek-xtask"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "cargo_metadata",
+ "cargo_toml",
+ "clap",
+ "serde",
 ]
 
 [[package]]
