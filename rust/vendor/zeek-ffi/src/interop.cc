@@ -34,13 +34,15 @@ std::unique_ptr<TableIterator> table_iter(const zeek::TableVal &table) {
 }
 
 Addr to_addr(const zeek::IPAddr &addr) {
-  const uint8_t *data = nullptr;
-  auto len = addr.GetBytes(reinterpret_cast<const uint32_t **>(&data)) * 4;
+  const uint32_t *words = nullptr;
+  auto len = addr.GetBytes(&words) * 4;
 
   Addr result;
   result.len = len;
 
-  std::copy_n(data, len, result.bytes.begin());
+  if (words)
+    std::copy_n(reinterpret_cast<const uint8_t *>(words), len,
+                result.bytes.begin());
 
   return result;
 }
