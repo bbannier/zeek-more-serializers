@@ -28,6 +28,7 @@ struct TestPlugin(#[allow(unused)] UniquePtr<PluginWrapper>);
 impl TestPlugin {
     fn run_tests() {
         vector();
+        vector_of_any();
         subnet();
         check_round_trip();
     }
@@ -132,6 +133,19 @@ fn vector() {
     let x0 = builder.pin_mut().finish();
     let x0 = x0.val().unwrap();
     let x1 = x0.try_into().unwrap();
+    assert_eq!(val, x1);
+}
+
+fn vector_of_any() {
+    let any_ty = zeek::base_type(TypeTag::TYPE_ANY);
+    let ty = zeek::make_vector_type(any_ty);
+
+    let val = Val::Vec(vec![Val::Count(42), Val::Count(99)]);
+    let mut builder = zeek_ffi::support::ValBuilder::make(&ty);
+    val.build(builder.pin_mut()).unwrap();
+    let x0 = builder.pin_mut().finish();
+    let x0 = x0.val().unwrap();
+    let x1: Val = x0.try_into().unwrap();
     assert_eq!(val, x1);
 }
 
