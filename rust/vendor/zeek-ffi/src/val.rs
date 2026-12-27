@@ -508,12 +508,7 @@ impl<'a> TryFrom<&'a ffi::ListVal> for Box<[Val<'a>]> {
     fn try_from(value: &'a ffi::ListVal) -> Result<Self> {
         let len = usize::try_from(value.Length())?;
         (0..len)
-            .map(|i| {
-                value
-                    .Idx(i)
-                    .val()
-                    .map_or_else(|| Ok(Val::None), TryInto::try_into)
-            })
+            .map(|i| value.Idx(i).val().map_or(Ok(Val::None), TryInto::try_into))
             .collect()
     }
 }

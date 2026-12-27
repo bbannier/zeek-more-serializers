@@ -184,7 +184,7 @@ mod ffi {
         width: isize,
     }
 
-    /// Wrapper around a ZVal and its type.
+    /// Wrapper around a `ZVal` and its type.
     struct TypedZVal {
         val: *const ZVal,
         type_: *const Type,
