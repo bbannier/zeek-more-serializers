@@ -30,7 +30,7 @@ jobs:
           components: clippy,rustfmt
           target-dirs: build/cargo/build,rust-target
       - uses: actions/setup-python@v7.1.0
-      - uses: j178/prek-action@ffc18817213fd6a7359ef0c4a8f3bcbc1590bee2
+      - uses: j178/prek-action@a823005f58e444f53aa44082571ac2cc45c38a87
 
   plugin:
     name: plugin tests
